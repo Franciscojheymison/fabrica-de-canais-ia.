@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Fábrica de Canais IA</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,sans-serif;background:#0f1116;color:#eceef2;line-height:1.45}
+main{max-width:720px;margin:0 auto;padding:16px 16px 48px}
+h1{font-size:1.3rem;margin:0}h2{font-size:1.05rem;margin:24px 0 8px}
+[hidden]{display:none!important}
+label{display:block;margin:12px 0 4px}
+input,select,button{font:inherit;border-radius:8px;padding:10px 12px}
+input,select{width:100%;background:#1a1d25;color:inherit;border:1px solid #343a47}
+button{border:0;background:#e8eaef;color:#111318;font-weight:600;cursor:pointer}
+#entrar{width:100%;margin-top:16px}
+#msg{color:#ffb4a8;min-height:1.4em}
+.topo{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.suave{color:#a2a9b8;font-size:.9rem;margin:4px 0}
+nav{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:16px 0;position:sticky;top:0;background:#0f1116;padding:8px 0;z-index:2}
+nav button,.secundaria{background:transparent;color:#eceef2;border:1px solid #343a47}
+nav button[aria-pressed=true]{background:#e8eaef;color:#111318}
+.grade{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.cartao{background:#1a1d25;border-radius:12px;padding:14px;margin:8px 0;border-left:5px solid var(--cor,#56607a)}
+.grade .cartao{margin:0}
+.numero{font-size:1.8rem;font-weight:700}
+.cartao h3{margin:0 0 6px;color:var(--cor,#eceef2);font-size:1rem}
+.barra{height:8px;background:#2b303c;border-radius:8px;overflow:hidden;margin:4px 0 10px}
+.barra i{display:block;height:100%;background:var(--cor,#8ab4f8)}
+dl{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;margin:8px 0 0;font-size:.9rem}
+dt{color:#a2a9b8}dd{margin:0}
+.filtros{display:grid;gap:8px}
+.selo{display:inline-block;font-size:.8rem;border:1px solid #343a47;border-radius:20px;padding:1px 10px;margin:6px 8px 0 0}
+.selo.ok{border-color:#5fbf7a;color:#8fe0a5}
+.acao{padding:6px 14px;margin-top:8px}
+ol{padding-left:20px;margin:8px 0}li{margin:4px 0}
+</style>
+</head>
+<body>
+<main>
+  <section id="login">
+    <h1>Fábrica de Canais IA</h1>
+    <form id="form">
+      <label for="email">E-mail</label>
+      <input id="email" type="email" autocomplete="username" required>
+      <label for="senha">Senha</label>
+      <input id="senha" type="password" autocomplete="current-password" required>
+      <button id="entrar" type="submit">Entrar</button>
+    </form>
+  </section>
+
+  <section id="painel" hidden>
+    <div class="topo">
+      <div><h1>Fábrica de Canais IA</h1><p class="suave" id="atualizado"></p></div>
+      <button id="sair" type="button" class="secundaria">Sair</button>
+    </div>
+    <nav>
+      <button type="button" data-aba="geral">Visão geral</button>
+      <button type="button" data-aba="pautas">Pautas</button>
+      <button type="button" data-aba="canais">Canais</button>
+    </nav>
+    <div class="filtros" id="filtros">
+      <input id="busca" type="search" placeholder="Buscar pauta" aria-label="Buscar pauta">
+      <select id="fcanal" aria-label="Canal"></select>
+      <select id="fstatus" aria-label="Status">
+        <option value="">Todos os status</option>
+        <option value="planejado">Aguardando aprovação</option>
+        <option value="aprovado">Aprovadas</option>
+      </select>
+    </div>
+    <div id="conteudo"></div>
+    <button id="atualizar" type="button" class="secundaria">Atualizar dados</button>
+  </section>
+
+  <p id="msg" role="alert"></p>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+const URL_PROJETO = "https://guzxuwiramcfqkmvcidj.supabase.co";
+const CHAVE_PUBLICA = "sb_publishable_Fx7WapEEWU1Kpt_GXEw9wQ_Sj04Fi8S";
+
+const $ = id => document.getElementById(id);
+const msg = texto => { $("msg").textContent = texto; };
+
+function el(tag, texto, classe) {
+  const e = document.createElement(tag);
+  if (texto !== undefined && texto !== null) e.textContent = texto;
+  if (classe) e.className = classe;
+  return e;
+}
+
+// Fichas aprovadas dos canais. "sugerida" indica meta ainda não confirmada.
+const FICHAS = [
+  { chave: "DOSSI", cor: "#d4af37", tom: "Investigativo", visual: "Preto e dourado, arquivo confidencial", duracao: "8 a 12 min", longos: 4, shorts: 12, sugerida: false },
+  { chave: "IMP", cor: "#cd7f5a", tom: "Épico e sério", visual: "Bronze e vinho, mapas de época", duracao: "10 a 15 min", longos: 2, shorts: 8, sugerida: true },
+  { chave: "MENTE", cor: "#6cb4ff", tom: "Didático e atual", visual: "Azul e branco, limpo e moderno", duracao: "5 a 8 min", longos: 4, shorts: 12, sugerida: true }
+];
+const ficha = nome => FICHAS.find(f => nome.toUpperCase().includes(f.chave)) || { cor: "#aaaaaa" };
+const ETAPAS = ["Pauta aprovada", "Pesquisa com fontes", "Roteiro", "Narração", "Imagens e edição", "Sua revisão", "Título e thumbnail", "Autorização final e publicação"];
+
+function mostrarLogin() {
+  $("login").hidden = false;
+  $("painel").hidden = true;
+  $("conteudo").replaceChildren();
+}
+
+if (!window.supabase) {
+  msg("Não foi possível carregar o sistema. Verifique a internet e recarregue a página.");
+  $("entrar").disabled = true;
+} else {
+  const db = window.supabase.createClient(URL_PROJETO, CHAVE_PUBLICA);
+  let canais = [], pautas = [], videos = [], aba = "geral";
+
+  const nomeCanal = id => (canais.find(c => c.id === id) || {}).name || "Sem canal";
+
+  function cartao(titulo, cor) {
+    const c = el("div", null, "cartao");
+    if (cor) c.style.setProperty("--cor", cor);
+    if (titulo) c.append(el("h3", titulo));
+    return c;
+  }
+
+  function numero(valor, rotulo) {
+    const c = cartao();
+    c.append(el("div", valor, "numero"), el("div", rotulo, "suave"));
+    return c;
+  }
+
+  // Única gravação do painel: "status" da pauta, sempre com confirmação.
+  async function mudarStatus(p, botao) {
+    const aprovando = p.status === "planejado";
+    const novo = aprovando ? "aprovado" : "planejado";
+    if (!confirm((aprovando ? "Aprovar a pauta" : "Desfazer a aprovação de") + ' "' + p.title + '"?')) return;
+    botao.disabled = true;
+    msg("");
+    const { data, error } = await db.from("topics").update({ status: novo })
+      .eq("id", p.id).eq("status", p.status).select("status");
+    if (error || !data.length) {
+      botao.disabled = false;
+      alert(error ? "Não foi possível salvar: " + error.message : "Nada foi alterado. Toque em Atualizar dados.");
+      return;
+    }
+    p.status = data[0].status;
+    desenhar();
+  }
+
+  function cartaoPauta(p) {
+    const c = cartao(null, ficha(nomeCanal(p.channel_id)).cor);
+    c.append(el("div", p.title), el("div", nomeCanal(p.channel_id), "suave"));
+    if (p.description) c.append(el("div", p.description, "suave"));
+    c.append(el("span", p.status || "sem status", p.status === "aprovado" ? "selo ok" : "selo"));
+    if (p.status === "planejado" || p.status === "aprovado") {
+      const b = el("button", p.status === "planejado" ? "Aprovar" : "Desfazer aprovação",
+        p.status === "planejado" ? "acao" : "acao secundaria");
+      b.type = "button";
+      b.addEventListener("click", () => mudarStatus(p, b));
+      c.append(el("br"), b);
+    }
+    return c;
+  }
+
+  function progresso(destino, rotulo, feito, total) {
+    destino.append(el("div", rotulo + ": " + feito + " de " + total, "suave"));
+    const barra = el("div", null, "barra"), i = el("i");
+    i.style.width = (total ? Math.min(100, feito / total * 100) : 0) + "%";
+    barra.append(i);
+    destino.append(barra);
+  }
+
+  function visaoGeral(alvo) {
+    const aprovadas = pautas.filter(p => p.status === "aprovado");
+    const grade = el("div", null, "grade");
+    grade.append(
+      numero(pautas.length, "pautas no banco"),
+      numero(pautas.filter(p => p.status === "planejado").length, "aguardando sua aprovação"),
+      numero(aprovadas.length, "pautas aprovadas"),
+      numero(videos.length, "vídeos cadastrados"));
+    alvo.append(grade, el("h2", "Aprovação de pautas por canal"));
+    for (const canal of canais) {
+      const lista = pautas.filter(p => p.channel_id === canal.id);
+      const c = cartao(canal.name, ficha(canal.name).cor);
+      progresso(c, "Aprovadas", lista.filter(p => p.status === "aprovado").length, lista.length);
+      alvo.append(c);
+    }
+    alvo.append(el("h2", "Aprovadas, prontas para pesquisa"));
+    if (!aprovadas.length) alvo.append(el("p", "Nenhuma pauta aprovada ainda.", "suave"));
+    aprovadas.forEach(p => alvo.append(cartaoPauta(p)));
+    alvo.append(el("h2", "Vídeos em produção"));
+    if (!videos.length) alvo.append(el("p", "Nenhum vídeo cadastrado no banco ainda.", "suave"));
+    for (const v of videos) {
+      const c = cartao(v.title || "Sem título", ficha(nomeCanal(v.channel_id)).cor);
+      c.append(el("div", nomeCanal(v.channel_id), "suave"), el("span", v.status || "sem status", "selo"));
+      alvo.append(c);
+    }
+    alvo.append(el("h2", "Fluxo de cada vídeo"));
+    const c = cartao(), ol = el("ol");
+    ETAPAS.forEach(e => ol.append(el("li", e)));
+    c.append(ol);
+    alvo.append(c, el("p", "Custos, calendário e métricas do YouTube ainda não são registrados pelo sistema.", "suave"));
+  }
+
+  function listaPautas(alvo) {
+    const limpar = t => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    const busca = limpar($("busca").value.trim());
+    const lista = pautas.filter(p =>
+      (!busca || limpar(p.title).includes(busca)) &&
+      (!$("fcanal").value || String(p.channel_id) === $("fcanal").value) &&
+      (!$("fstatus").value || p.status === $("fstatus").value));
+    alvo.append(el("p", lista.length + " de " + pautas.length + " pautas", "suave"));
+    lista.forEach(p => alvo.append(cartaoPauta(p)));
+  }
+
+  function listaCanais(alvo) {
+    for (const canal of canais) {
+      const f = ficha(canal.name);
+      const c = cartao(canal.name, f.cor);
+      if (canal.description) c.append(el("div", canal.description, "suave"));
+      if (f.tom) {
+        const nota = f.sugerida ? " (sugerida)" : "";
+        const dl = el("dl");
+        for (const [k, v] of [["Tom", f.tom], ["Visual", f.visual], ["Vídeo longo", f.duracao],
+          ["Meta mensal", f.longos + " longos e " + f.shorts + " Shorts" + nota]]) {
+          dl.append(el("dt", k), el("dd", v));
+        }
+        c.append(dl);
+      }
+      const total = pautas.filter(p => p.channel_id === canal.id).length;
+      const nv = videos.filter(v => v.channel_id === canal.id).length;
+      c.append(el("p", total + " pautas · " + nv + " vídeos cadastrados", "suave"));
+      const b = el("button", "Ver pautas", "acao secundaria");
+      b.type = "button";
+      b.addEventListener("click", () => { $("fcanal").value = String(canal.id); aba = "pautas"; desenhar(); });
+      c.append(b);
+      alvo.append(c);
+    }
+  }
+
+  function desenhar() {
+    document.querySelectorAll("nav button").forEach(b => b.setAttribute("aria-pressed", b.dataset.aba === aba));
+    $("filtros").hidden = aba !== "pautas";
+    const alvo = $("conteudo");
+    alvo.replaceChildren();
+    ({ geral: visaoGeral, pautas: listaPautas, canais: listaCanais })[aba](alvo);
+  }
+
+  async function carregar() {
+    $("login").hidden = true;
+    $("painel").hidden = false;
+    msg("");
+    $("atualizado").textContent = "Carregando...";
+    const r = await Promise.all([
+      db.from("channels").select("id,name,description").order("name"),
+      db.from("topics").select("id,channel_id,title,description,status").order("title"),
+      db.from("videos").select("id,channel_id,title,status").order("created_at")
+    ]);
+    const erro = r.map(x => x.error).find(Boolean);
+    if (erro) {
+      $("atualizado").textContent = "";
+      msg("Erro ao ler os dados: " + erro.message);
+      return;
+    }
+    [canais, pautas, videos] = r.map(x => x.data);
+    if (!canais.length) msg("Nenhum canal apareceu. Confira se esta é a conta do administrador.");
+    const escolhido = $("fcanal").value;
+    $("fcanal").replaceChildren(new Option("Todos os canais", ""), ...canais.map(c => new Option(c.name, c.id)));
+    $("fcanal").value = escolhido;
+    $("atualizado").textContent = "Atualizado às " + new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+    desenhar();
+  }
+
+  document.querySelectorAll("nav button").forEach(b => b.addEventListener("click", () => { aba = b.dataset.aba; desenhar(); }));
+  ["busca", "fcanal", "fstatus"].forEach(id => $(id).addEventListener("input", desenhar));
+  $("atualizar").addEventListener("click", carregar);
+
+  $("form").addEventListener("submit", async evento => {
+    evento.preventDefault();
+    msg("");
+    $("entrar").disabled = true;
+    const { error } = await db.auth.signInWithPassword({
+      email: $("email").value.trim(),
+      password: $("senha").value
+    });
+    $("entrar").disabled = false;
+    if (error) {
+      msg(error.message === "Invalid login credentials"
+        ? "E-mail ou senha incorretos."
+        : "Não foi possível entrar: " + error.message);
+      return;
+    }
+    $("senha").value = "";
+    carregar();
+  });
+
+  $("sair").addEventListener("click", async () => {
+    await db.auth.signOut();
+    msg("");
+    mostrarLogin();
+  });
+
+  db.auth.getSession().then(({ data }) => { if (data.session) carregar(); });
+}
+</script>
+</body>
+</html>
