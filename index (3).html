@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Fábrica de Canais IA</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,sans-serif;background:#111318;color:#eceef2;line-height:1.45}
+main{max-width:720px;margin:0 auto;padding:20px 16px 48px}
+h1{font-size:1.35rem;margin:0 0 16px}
+[hidden]{display:none!important}
+label{display:block;margin:12px 0 4px}
+input,button{font:inherit;border-radius:8px;padding:12px}
+input{width:100%;background:#1c1f27;color:inherit;border:1px solid #3a3f4b}
+button{border:0;background:#e8eaef;color:#111318;font-weight:600;cursor:pointer}
+#entrar{width:100%;margin-top:16px}
+#msg{color:#ffb4a8;min-height:1.4em}
+.topo{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.topo h1{margin:0}
+.resumo{color:#a9afbc}
+details{background:#1c1f27;border-radius:12px;margin:12px 0;border-left:6px solid var(--cor,#888)}
+summary{padding:16px;cursor:pointer;font-weight:700;color:var(--cor,#eceef2)}
+details p{margin:0 16px 8px;color:#a9afbc}
+ol{margin:0;padding:0 16px 12px 36px}
+li{padding:8px 0;border-top:1px solid #2c313c}
+li small{display:block;color:#a9afbc}
+.acao{display:block;margin-top:8px;padding:8px 16px}
+.secundaria{background:transparent;color:#eceef2;border:1px solid #3a3f4b}
+</style>
+</head>
+<body>
+<main>
+  <section id="login">
+    <h1>Fábrica de Canais IA</h1>
+    <form id="form">
+      <label for="email">E-mail</label>
+      <input id="email" type="email" autocomplete="username" required>
+      <label for="senha">Senha</label>
+      <input id="senha" type="password" autocomplete="current-password" required>
+      <button id="entrar" type="submit">Entrar</button>
+    </form>
+  </section>
+
+  <section id="painel" hidden>
+    <div class="topo">
+      <h1>Painel</h1>
+      <button id="sair" type="button">Sair</button>
+    </div>
+    <p class="resumo" id="resumo"></p>
+    <div id="canais"></div>
+  </section>
+
+  <p id="msg" role="alert"></p>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+const URL_PROJETO = "https://guzxuwiramcfqkmvcidj.supabase.co";
+const CHAVE_PUBLICA = "sb_publishable_Fx7WapEEWU1Kpt_GXEw9wQ_Sj04Fi8S";
+
+const $ = id => document.getElementById(id);
+const msg = texto => { $("msg").textContent = texto; };
+
+function el(tag, texto) {
+  const e = document.createElement(tag);
+  if (texto) e.textContent = texto;
+  return e;
+}
+
+function cor(nome) {
+  const n = nome.toUpperCase();
+  if (n.includes("DOSSI")) return "#d4af37";
+  if (n.includes("IMP")) return "#cd7f5a";
+  if (n.includes("MENTE")) return "#6cb4ff";
+  return "#aaaaaa";
+}
+
+function mostrarLogin() {
+  $("login").hidden = false;
+  $("painel").hidden = true;
+  $("canais").replaceChildren();
+  $("resumo").textContent = "";
+}
+
+if (!window.supabase) {
+  msg("Não foi possível carregar o sistema. Verifique a internet e recarregue a página.");
+  $("entrar").disabled = true;
+} else {
+  const db = window.supabase.createClient(URL_PROJETO, CHAVE_PUBLICA);
+
+  // A única gravação deste painel é a coluna "status" de uma pauta,
+  // entre "planejado" e "aprovado", sempre após confirmação. Nada é apagado.
+  function mostrarPauta(li, p) {
+    li.replaceChildren(document.createTextNode(p.title));
+    if (p.status) li.append(el("small", "Status: " + p.status));
+    if (p.status !== "planejado" && p.status !== "aprovado") return;
+
+    const aprovando = p.status === "planejado";
+    const botao = el("button", aprovando ? "Aprovar" : "Desfazer aprovação");
+    botao.type = "button";
+    botao.className = aprovando ? "acao" : "acao secundaria";
+    botao.addEventListener("click", async () => {
+      const novo = aprovando ? "aprovado" : "planejado";
+      const pergunta = (aprovando ? "Aprovar a pauta" : "Desfazer a aprovação de") + " \"" + p.title + "\"?";
+      if (!confirm(pergunta)) return;
+      botao.disabled = true;
+      msg("");
+      const { data, error } = await db.from("topics")
+        .update({ status: novo })
+        .eq("id", p.id)
+        .eq("status", p.status)
+        .select("status");
+      if (error || !data.length) {
+        botao.disabled = false;
+        alert(error ? "Não foi possível salvar: " + error.message
+          : "Nada foi alterado. Recarregue a página e tente de novo.");
+        return;
+      }
+      p.status = data[0].status;
+      mostrarPauta(li, p);
+    });
+    li.append(botao);
+  }
+
+  async function carregar() {
+    $("login").hidden = true;
+    $("painel").hidden = false;
+    msg("");
+    $("resumo").textContent = "Carregando...";
+    $("canais").replaceChildren();
+
+    const [canais, pautas, videos] = await Promise.all([
+      db.from("channels").select("id,name,description").order("name"),
+      db.from("topics").select("id,channel_id,title,status").order("created_at"),
+      db.from("videos").select("id", { count: "exact", head: true })
+    ]);
+
+    const erro = canais.error || pautas.error || videos.error;
+    if (erro) {
+      $("resumo").textContent = "";
+      msg("Erro ao ler os dados: " + erro.message);
+      return;
+    }
+    if (!canais.data.length) {
+      $("resumo").textContent = "";
+      msg("Login feito, mas nenhum canal apareceu. Confira se esta é a conta do administrador.");
+      return;
+    }
+
+    $("resumo").textContent = canais.data.length + " canais · " +
+      pautas.data.length + " pautas · " + (videos.count ?? 0) + " vídeos";
+
+    for (const canal of canais.data) {
+      const lista = pautas.data.filter(p => p.channel_id === canal.id);
+      const bloco = el("details");
+      bloco.style.setProperty("--cor", cor(canal.name));
+      bloco.append(el("summary", canal.name + " (" + lista.length + ")"));
+      if (canal.description) bloco.append(el("p", canal.description));
+      const ol = el("ol");
+      for (const p of lista) {
+        const li = el("li");
+        mostrarPauta(li, p);
+        ol.append(li);
+      }
+      bloco.append(ol);
+      $("canais").append(bloco);
+    }
+  }
+
+  $("form").addEventListener("submit", async evento => {
+    evento.preventDefault();
+    msg("");
+    $("entrar").disabled = true;
+    const { error } = await db.auth.signInWithPassword({
+      email: $("email").value.trim(),
+      password: $("senha").value
+    });
+    $("entrar").disabled = false;
+    if (error) {
+      msg(error.message === "Invalid login credentials"
+        ? "E-mail ou senha incorretos."
+        : "Não foi possível entrar: " + error.message);
+      return;
+    }
+    $("senha").value = "";
+    carregar();
+  });
+
+  $("sair").addEventListener("click", async () => {
+    await db.auth.signOut();
+    msg("");
+    mostrarLogin();
+  });
+
+  db.auth.getSession().then(({ data }) => { if (data.session) carregar(); });
+}
+</script>
+</body>
+</html>
