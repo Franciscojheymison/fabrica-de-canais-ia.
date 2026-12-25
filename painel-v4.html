@@ -1,0 +1,559 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Fábrica de Canais IA</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,sans-serif;background:#0f1116;color:#eceef2;line-height:1.45}
+main{max-width:720px;margin:0 auto;padding:16px 16px 48px}
+h1{font-size:1.3rem;margin:0}h2{font-size:1.05rem;margin:24px 0 8px}
+[hidden]{display:none!important}
+label{display:block;margin:12px 0 4px}
+input,select,button{font:inherit;border-radius:8px;padding:10px 12px}
+textarea{font:inherit;border-radius:8px;padding:10px 12px;width:100%;min-height:140px;background:#1a1d25;color:inherit;border:1px solid #343a47}
+input,select{width:100%;background:#1a1d25;color:inherit;border:1px solid #343a47}
+button{border:0;background:#e8eaef;color:#111318;font-weight:600;cursor:pointer}
+#entrar{width:100%;margin-top:16px}
+#msg{color:#ffb4a8;min-height:1.4em}
+.topo{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.suave{color:#a2a9b8;font-size:.9rem;margin:4px 0}
+nav{font-size:.9rem;display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:16px 0;position:sticky;top:0;background:#0f1116;padding:8px 0;z-index:2}
+nav button,.secundaria{background:transparent;color:#eceef2;border:1px solid #343a47}
+nav button[aria-pressed=true]{background:#e8eaef;color:#111318}
+.grade{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.cartao{background:#1a1d25;border-radius:12px;padding:14px;margin:8px 0;border-left:5px solid var(--cor,#56607a)}
+.grade .cartao{margin:0}
+.numero{font-size:1.8rem;font-weight:700}
+.cartao h3{margin:0 0 6px;color:var(--cor,#eceef2);font-size:1rem}
+.barra{height:8px;background:#2b303c;border-radius:8px;overflow:hidden;margin:4px 0 10px}
+.barra i{display:block;height:100%;background:var(--cor,#8ab4f8)}
+dl{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;margin:8px 0 0;font-size:.9rem}
+dt{color:#a2a9b8}dd{margin:0}
+.filtros{display:grid;gap:8px}
+.selo{display:inline-block;font-size:.8rem;border:1px solid #343a47;border-radius:20px;padding:1px 10px;margin:6px 8px 0 0}
+.selo.ok{border-color:#5fbf7a;color:#8fe0a5}
+.acao{padding:6px 14px;margin-top:8px}
+details{background:#1a1d25;border-radius:12px;padding:12px 14px;margin:8px 0}summary{font-weight:600;cursor:pointer}
+.campo{margin-top:8px}a{color:#8ab4f8;word-break:break-all}.linha{border-top:1px solid #343a47;padding:8px 0;margin-top:8px;white-space:pre-wrap;word-break:break-word}
+ol{padding-left:20px;margin:8px 0}li{margin:4px 0}
+</style>
+</head>
+<body>
+<main>
+  <section id="login">
+    <h1>Fábrica de Canais IA</h1>
+    <form id="form">
+      <label for="email">E-mail</label>
+      <input id="email" type="email" autocomplete="username" required>
+      <label for="senha">Senha</label>
+      <input id="senha" type="password" autocomplete="current-password" required>
+      <button id="entrar" type="submit">Entrar</button>
+    </form>
+  </section>
+
+  <section id="painel" hidden>
+    <div class="topo">
+      <div><h1>Fábrica de Canais IA</h1><p class="suave" id="atualizado"></p></div>
+      <button id="sair" type="button" class="secundaria">Sair</button>
+    </div>
+    <nav>
+      <button type="button" data-aba="geral">Visão geral</button>
+      <button type="button" data-aba="pautas">Pautas</button>
+      <button type="button" data-aba="canais">Canais</button>
+      <button type="button" data-aba="videos">Vídeos</button>
+      <button type="button" data-aba="calendario">Calendário</button>
+      <button type="button" data-aba="custos">Custos</button>
+    </nav>
+    <div class="filtros" id="filtros">
+      <input id="busca" type="search" placeholder="Buscar pauta" aria-label="Buscar pauta">
+      <select id="fcanal" aria-label="Canal"></select>
+      <select id="fstatus" aria-label="Status">
+        <option value="">Todos os status</option>
+        <option value="planejado">Aguardando aprovação</option>
+        <option value="aprovado">Aprovadas</option>
+      </select>
+    </div>
+    <div id="conteudo"></div>
+    <button id="atualizar" type="button" class="secundaria">Atualizar dados</button>
+  </section>
+
+  <p id="msg" role="alert"></p>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+const URL_PROJETO = "https://guzxuwiramcfqkmvcidj.supabase.co";
+const CHAVE_PUBLICA = "sb_publishable_Fx7WapEEWU1Kpt_GXEw9wQ_Sj04Fi8S";
+
+const $ = id => document.getElementById(id);
+const msg = texto => { $("msg").textContent = texto; };
+
+function el(tag, texto, classe) {
+  const e = document.createElement(tag);
+  if (texto !== undefined && texto !== null) e.textContent = texto;
+  if (classe) e.className = classe;
+  return e;
+}
+
+// Fichas aprovadas dos canais. "sugerida" indica meta ainda não confirmada.
+const FICHAS = [
+  { chave: "DOSSI", cor: "#d4af37", tom: "Investigativo", visual: "Preto e dourado, arquivo confidencial", duracao: "8 a 12 min", longos: 4, shorts: 12, sugerida: false },
+  { chave: "IMP", cor: "#cd7f5a", tom: "Épico e sério", visual: "Bronze e vinho, mapas de época", duracao: "10 a 15 min", longos: 2, shorts: 8, sugerida: true },
+  { chave: "MENTE", cor: "#6cb4ff", tom: "Didático e atual", visual: "Azul e branco, limpo e moderno", duracao: "5 a 8 min", longos: 4, shorts: 12, sugerida: true }
+];
+const ficha = nome => FICHAS.find(f => nome.toUpperCase().includes(f.chave)) || { cor: "#aaaaaa" };
+const ETAPAS = ["Pauta aprovada", "Pesquisa com fontes", "Roteiro", "Narração", "Imagens e edição", "Sua revisão", "Título e thumbnail", "Autorização final e publicação"];
+
+function mostrarLogin() {
+  $("login").hidden = false;
+  $("painel").hidden = true;
+  $("conteudo").replaceChildren();
+}
+
+if (!window.supabase) {
+  msg("Não foi possível carregar o sistema. Verifique a internet e recarregue a página.");
+  $("entrar").disabled = true;
+} else {
+  const db = window.supabase.createClient(URL_PROJETO, CHAVE_PUBLICA);
+  let canais = [], pautas = [], videos = [], aba = "geral";
+  let secoes = [], arquivos = [], fontes = [], custos = [], aberto = null;
+  const abertos = new Set();
+
+  // Etapa atual do vídeo, gravada em videos.status.
+  const FASES = [["pesquisa","Pesquisa com fontes"],["roteiro","Roteiro"],["narracao","Narração"],["edicao","Imagens e edição"],["revisao","Sua revisão"],["titulo_thumbnail","Título e thumbnail"],["autorizacao","Autorização final"],["publicado","Publicado"]];
+  const posicao = v => FASES.findIndex(f => f[0] === v.status);
+  const nomeFase = v => posicao(v) < 0 ? (v.status || "sem etapa") : FASES[posicao(v)][1];
+  const doVideo = (lista, v) => lista.filter(x => x.video_id === v.id);
+  const data = d => d ? d.split("-").reverse().join("/") : "sem data";
+
+  function botao(texto, acao, classe) {
+    const b = el("button", texto, classe || "acao");
+    b.type = "button";
+    b.addEventListener("click", async () => { b.disabled = true; try { await acao(); } finally { b.disabled = false; } });
+    return b;
+  }
+  function campo(rotulo, controle) {
+    const l = el("label", rotulo, "campo");
+    l.append(controle);
+    return l;
+  }
+  function entrada(tipo, valor) {
+    const i = el(tipo === "textarea" ? "textarea" : "input");
+    if (tipo !== "textarea") i.type = tipo;
+    if (valor) i.value = valor;
+    return i;
+  }
+  // Toda gravação passa por aqui: mostra o erro e só confirma se o banco devolver a linha.
+  async function salvar(consulta) {
+    const { data: linhas, error } = await consulta.select();
+    if (error || !linhas.length) {
+      alert("Não foi possível salvar: " + (error ? error.message : "nada foi alterado. Toque em Atualizar dados."));
+      return null;
+    }
+    return linhas[0];
+  }
+  const mudarVideo = async (v, campos) => {
+    const r = await salvar(db.from("videos").update(campos).eq("id", v.id));
+    if (r) Object.assign(v, campos);
+    return r;
+  };
+
+  async function criarVideo(p) {
+    if (!confirm('Criar o vídeo da pauta "' + p.title + '"?')) return;
+    const r = await salvar(db.from("videos").insert({ id: crypto.randomUUID(), channel_id: p.channel_id, topic_id: p.id, title: p.title, status: "pesquisa" }));
+    if (r) { videos.push(r); aberto = r.id; aba = "videos"; desenhar(); }
+  }
+
+  function pendencia(v) {
+    if (v.status === "pesquisa" && !doVideo(fontes, v).length) return "Cadastre ao menos uma fonte.";
+    const r = doVideo(secoes, v);
+    if (posicao(v) >= 1 && (!r.length || r.some(x => x.approval_status !== "aprovado")) && v.status !== "pesquisa") return "Salve o roteiro e aprove todos os trechos.";
+    if (v.status === "narracao" && !doVideo(arquivos, v).some(a => (a.file_type || "").startsWith("audio"))) return "Envie ao menos um áudio.";
+    return "";
+  }
+  async function avancar(v) {
+    const falta = pendencia(v);
+    if (falta) return alert(falta);
+    const final = v.status === "autorizacao";
+    const texto = final
+      ? "AUTORIZAÇÃO FINAL: você autoriza a publicação deste vídeo e confirma que ele será marcado como publicado? O painel não envia nada ao YouTube."
+      : 'Aprovar a etapa "' + nomeFase(v) + '" e avançar?';
+    if (confirm(texto) && await mudarVideo(v, { status: FASES[posicao(v) + 1][0] })) desenhar();
+  }
+  async function voltar(v) {
+    const anterior = FASES[posicao(v) - 1];
+    if (confirm('Voltar para a etapa "' + anterior[1] + '"?') && await mudarVideo(v, { status: anterior[0] })) desenhar();
+  }
+
+  function bloco(v, chave, titulo) {
+    const d = el("details");
+    d.open = abertos.has(chave);
+    d.addEventListener("toggle", () => d.open ? abertos.add(chave) : abertos.delete(chave));
+    d.append(el("summary", titulo));
+    return d;
+  }
+
+  function blocoRoteiro(v) {
+    const lista = doVideo(secoes, v);
+    const d = bloco(v, "roteiro", "Roteiro (" + lista.length + ")");
+    // Mudança no roteiro exige nova aprovação.
+    const reabrir = async () => { if (posicao(v) > 1) await mudarVideo(v, { status: "roteiro" }); };
+    for (const s of lista) {
+      const caixa = el("div", null, "linha");
+      caixa.append(el("strong", s.section_name), el("div", s.content),
+        el("span", s.approval_status === "aprovado" ? "aprovado" : "aguardando aprovação", s.approval_status === "aprovado" ? "selo ok" : "selo"), el("br"));
+      if (s.approval_status !== "aprovado") caixa.append(botao("Aprovar trecho", async () => {
+        if (!confirm('Aprovar o trecho "' + s.section_name + '"?')) return;
+        if (await salvar(db.from("script_sections").update({ approval_status: "aprovado" }).eq("id", s.id))) { s.approval_status = "aprovado"; desenhar(); }
+      }));
+      caixa.append(botao("Editar", async () => {
+        const t = entrada("textarea", s.content);
+        caixa.replaceChildren(campo(s.section_name, t), botao("Salvar alteração", async () => {
+          const novo = { content: t.value.trim(), approval_status: "pendente" };
+          if (!novo.content) return alert("O texto está vazio.");
+          if (await salvar(db.from("script_sections").update(novo).eq("id", s.id))) { Object.assign(s, novo); await reabrir(); desenhar(); }
+        }));
+      }, "acao secundaria"));
+      d.append(caixa);
+    }
+    const nome = entrada("text"), texto = entrada("textarea");
+    d.append(campo("Nome do trecho (ex.: Abertura)", nome), campo("Texto", texto), botao("Salvar trecho", async () => {
+      if (!nome.value.trim() || !texto.value.trim()) return alert("Preencha o nome e o texto.");
+      const r = await salvar(db.from("script_sections").insert({ id: crypto.randomUUID(), video_id: v.id, section_name: nome.value.trim(), content: texto.value.trim(), approval_status: "pendente" }));
+      if (r) { secoes.push(r); await reabrir(); desenhar(); }
+    }));
+    return d;
+  }
+
+  function blocoFontes(v) {
+    const lista = doVideo(fontes, v);
+    const d = bloco(v, "fontes", "Fontes (" + lista.length + ")");
+    for (const f of lista) {
+      const caixa = el("div", null, "linha"), a = el("a", f.url);
+      if (/^https?:\/\//i.test(f.url)) { a.href = f.url; a.target = "_blank"; a.rel = "noopener"; }
+      caixa.append(el("div", f.title || ""), a);
+      d.append(caixa);
+    }
+    const titulo = entrada("text"), url = entrada("url");
+    d.append(campo("Título da fonte", titulo), campo("Link", url), botao("Salvar fonte", async () => {
+      if (!/^https?:\/\/\S+$/i.test(url.value.trim())) return alert("Cole um link que comece com http.");
+      const r = await salvar(db.from("video_sources").insert({ video_id: v.id, title: titulo.value.trim(), url: url.value.trim() }));
+      if (r) { fontes.push(r); desenhar(); }
+    }));
+    return d;
+  }
+
+  function blocoArquivos(v) {
+    const lista = doVideo(arquivos, v);
+    const d = bloco(v, "arquivos", "Áudios e imagens (" + lista.length + ")");
+    for (const a of lista) {
+      const caixa = el("div", null, "linha");
+      caixa.append(el("div", a.file_name), botao("Abrir", async () => {
+        const { data: r, error } = await db.storage.from("producao").createSignedUrl(a.storage_path, 600);
+        if (error) return alert("Não foi possível abrir: " + error.message);
+        const link = el("a", "Toque aqui para ver o arquivo");
+        link.href = r.signedUrl; link.target = "_blank"; link.rel = "noopener";
+        caixa.append(el("br"), link);
+      }, "acao secundaria"));
+      d.append(caixa);
+    }
+    const escolha = entrada("file");
+    escolha.multiple = true;
+    escolha.accept = "audio/*,image/*";
+    const andamento = el("p", "", "suave");
+    d.append(campo("Escolher áudios ou imagens", escolha), botao("Enviar arquivos", async () => {
+      if (!escolha.files.length) return alert("Escolha um arquivo primeiro.");
+      const falhas = [];
+      let n = 0;
+      for (const arq of escolha.files) {
+        andamento.textContent = "Enviando " + (++n) + " de " + escolha.files.length + "... não feche a página.";
+        if (arq.size > 50 * 1024 * 1024) { falhas.push(arq.name + ": maior que 50 MB"); continue; }
+        const limpo = arq.name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-zA-Z0-9._-]+/g, "_");
+        const caminho = v.id + "/" + Date.now() + "-" + limpo;
+        const envio = await db.storage.from("producao").upload(caminho, arq);
+        if (envio.error) { falhas.push(arq.name + ": " + envio.error.message); continue; }
+        const r = await salvar(db.from("assets").insert({ id: crypto.randomUUID(), video_id: v.id, file_name: arq.name, file_type: arq.type, storage_path: caminho }));
+        if (r) arquivos.push(r); else falhas.push(arq.name + ": enviado, mas não registrado");
+      }
+      if (falhas.length) alert("Não enviados:\n" + falhas.join("\n"));
+      desenhar();
+    }), andamento);
+    return d;
+  }
+
+  function total(lista) {
+    const soma = {};
+    lista.forEach(c => soma[c.currency] = (soma[c.currency] || 0) + Number(c.amount));
+    return Object.entries(soma).map(([m, v]) => v.toLocaleString("pt-BR", { style: "currency", currency: m })).join(" + ") || "nenhum custo registrado";
+  }
+  function blocoCustos(v) {
+    const lista = doVideo(custos, v);
+    const d = bloco(v, "custos", "Custos e ferramentas (" + lista.length + ")");
+    d.append(el("p", "Total: " + total(lista), "suave"));
+    for (const c of lista) d.append(el("div", c.tool + ": " + total([c]) + (c.notes ? " · " + c.notes : ""), "linha"));
+    const ferramenta = entrada("text"), valor = entrada("number"), obs = entrada("text"), moeda = el("select");
+    valor.step = "0.01"; valor.min = "0"; valor.inputMode = "decimal";
+    moeda.append(new Option("Real (R$)", "BRL"), new Option("Dólar (US$)", "USD"));
+    d.append(campo("Ferramenta", ferramenta), campo("Valor (0 se foi grátis)", valor), campo("Moeda", moeda), campo("Observação", obs), botao("Salvar custo", async () => {
+      const n = Number(valor.value || 0);
+      if (!ferramenta.value.trim() || !(n >= 0)) return alert("Informe a ferramenta e um valor válido.");
+      const r = await salvar(db.from("video_costs").insert({ video_id: v.id, tool: ferramenta.value.trim(), amount: n, currency: moeda.value, notes: obs.value.trim() }));
+      if (r) { custos.push(r); desenhar(); }
+    }));
+    return d;
+  }
+
+  function resumoVideo(v) {
+    const c = cartao(v.title || "Sem título", ficha(nomeCanal(v.channel_id)).cor);
+    c.append(el("div", nomeCanal(v.channel_id) + " · " + data(v.scheduled_date), "suave"), el("span", nomeFase(v), v.status === "publicado" ? "selo ok" : "selo"), el("br"),
+      botao("Abrir vídeo", async () => { aberto = v.id; aba = "videos"; desenhar(); window.scrollTo(0, 0); }, "acao secundaria"));
+    return c;
+  }
+
+  function telaVideos(alvo) {
+    const v = videos.find(x => x.id === aberto);
+    if (!v) {
+      alvo.append(el("h2", "Vídeos"));
+      if (!videos.length) alvo.append(el("p", "Nenhum vídeo ainda. Crie a partir de uma pauta aprovada, logo abaixo.", "suave"));
+      videos.forEach(x => alvo.append(resumoVideo(x)));
+      const livres = pautas.filter(p => p.status === "aprovado" && !videos.some(x => x.topic_id === p.id));
+      alvo.append(el("h2", "Pautas aprovadas sem vídeo"));
+      if (!livres.length) alvo.append(el("p", "Aprove uma pauta na aba Pautas.", "suave"));
+      livres.forEach(p => { const c = cartao(p.title, ficha(nomeCanal(p.channel_id)).cor); c.append(el("div", nomeCanal(p.channel_id), "suave"), botao("Criar vídeo", () => criarVideo(p))); alvo.append(c); });
+      return;
+    }
+    alvo.append(botao("← Todos os vídeos", async () => { aberto = null; desenhar(); }, "acao secundaria"));
+    const c = cartao(v.title, ficha(nomeCanal(v.channel_id)).cor), i = posicao(v);
+    c.append(el("div", nomeCanal(v.channel_id), "suave"));
+    const ol = el("ol");
+    FASES.forEach((f, n) => ol.append(el("li", f[1] + (n < i || v.status === "publicado" ? " ✅" : n === i ? "  ← você está aqui" : ""))));
+    c.append(ol);
+    if (i >= 0 && i < FASES.length - 1) c.append(botao(v.status === "autorizacao" ? "Autorizar publicação" : "Aprovar etapa", () => avancar(v)));
+    if (i > 0) c.append(" ", botao("Voltar etapa", () => voltar(v), "acao secundaria"));
+    const dia = entrada("date", v.scheduled_date);
+    c.append(campo("Data prevista", dia), botao("Salvar data", async () => { if (await mudarVideo(v, { scheduled_date: dia.value || null })) desenhar(); }, "acao secundaria"));
+    alvo.append(c, blocoFontes(v), blocoRoteiro(v), blocoArquivos(v), blocoCustos(v));
+  }
+
+  function telaCalendario(alvo) {
+    for (const canal of canais) {
+      alvo.append(el("h2", canal.name));
+      const lista = videos.filter(v => v.channel_id === canal.id).sort((a, b) => (a.scheduled_date || "9999").localeCompare(b.scheduled_date || "9999"));
+      if (!lista.length) alvo.append(el("p", "Nenhum vídeo neste canal.", "suave"));
+      lista.forEach(v => alvo.append(resumoVideo(v)));
+    }
+  }
+
+  function telaCustos(alvo) {
+    const g = cartao("Total geral");
+    g.append(el("div", total(custos), "numero"));
+    alvo.append(g);
+    for (const canal of canais) {
+      const meus = videos.filter(v => v.channel_id === canal.id);
+      const c = cartao(canal.name, ficha(canal.name).cor);
+      c.append(el("div", total(custos.filter(x => meus.some(v => v.id === x.video_id)))));
+      meus.forEach(v => c.append(el("div", v.title + ": " + total(doVideo(custos, v)), "linha")));
+      alvo.append(c);
+    }
+  }
+
+  const nomeCanal = id => (canais.find(c => c.id === id) || {}).name || "Sem canal";
+
+  function cartao(titulo, cor) {
+    const c = el("div", null, "cartao");
+    if (cor) c.style.setProperty("--cor", cor);
+    if (titulo) c.append(el("h3", titulo));
+    return c;
+  }
+
+  function numero(valor, rotulo) {
+    const c = cartao();
+    c.append(el("div", valor, "numero"), el("div", rotulo, "suave"));
+    return c;
+  }
+
+  // Única gravação do painel: "status" da pauta, sempre com confirmação.
+  async function mudarStatus(p, botao) {
+    const aprovando = p.status === "planejado";
+    const novo = aprovando ? "aprovado" : "planejado";
+    if (!confirm((aprovando ? "Aprovar a pauta" : "Desfazer a aprovação de") + ' "' + p.title + '"?')) return;
+    botao.disabled = true;
+    msg("");
+    const { data, error } = await db.from("topics").update({ status: novo })
+      .eq("id", p.id).eq("status", p.status).select("status");
+    if (error || !data.length) {
+      botao.disabled = false;
+      alert(error ? "Não foi possível salvar: " + error.message : "Nada foi alterado. Toque em Atualizar dados.");
+      return;
+    }
+    p.status = data[0].status;
+    desenhar();
+  }
+
+  function cartaoPauta(p) {
+    const c = cartao(null, ficha(nomeCanal(p.channel_id)).cor);
+    c.append(el("div", p.title), el("div", nomeCanal(p.channel_id), "suave"));
+    if (p.description) c.append(el("div", p.description, "suave"));
+    c.append(el("span", p.status || "sem status", p.status === "aprovado" ? "selo ok" : "selo"));
+    if (p.status === "planejado" || p.status === "aprovado") {
+      const b = el("button", p.status === "planejado" ? "Aprovar" : "Desfazer aprovação",
+        p.status === "planejado" ? "acao" : "acao secundaria");
+      b.type = "button";
+      b.addEventListener("click", () => mudarStatus(p, b));
+      c.append(el("br"), b);
+    }
+    if (p.status === "aprovado") {
+      const v = videos.find(x => x.topic_id === p.id);
+      c.append(" ", v ? botao("Abrir vídeo", async () => { aberto = v.id; aba = "videos"; desenhar(); }) : botao("Criar vídeo", () => criarVideo(p)));
+    }
+    return c;
+  }
+
+  function progresso(destino, rotulo, feito, total) {
+    destino.append(el("div", rotulo + ": " + feito + " de " + total, "suave"));
+    const barra = el("div", null, "barra"), i = el("i");
+    i.style.width = (total ? Math.min(100, feito / total * 100) : 0) + "%";
+    barra.append(i);
+    destino.append(barra);
+  }
+
+  function visaoGeral(alvo) {
+    const aprovadas = pautas.filter(p => p.status === "aprovado");
+    const grade = el("div", null, "grade");
+    grade.append(
+      numero(pautas.length, "pautas no banco"),
+      numero(pautas.filter(p => p.status === "planejado").length, "aguardando sua aprovação"),
+      numero(aprovadas.length, "pautas aprovadas"),
+      numero(videos.length, "vídeos cadastrados"));
+    alvo.append(grade, el("h2", "Aprovação de pautas por canal"));
+    for (const canal of canais) {
+      const lista = pautas.filter(p => p.channel_id === canal.id);
+      const c = cartao(canal.name, ficha(canal.name).cor);
+      progresso(c, "Aprovadas", lista.filter(p => p.status === "aprovado").length, lista.length);
+      alvo.append(c);
+    }
+    alvo.append(el("h2", "Aprovadas, prontas para pesquisa"));
+    if (!aprovadas.length) alvo.append(el("p", "Nenhuma pauta aprovada ainda.", "suave"));
+    aprovadas.forEach(p => alvo.append(cartaoPauta(p)));
+    alvo.append(el("h2", "Vídeos em produção"));
+    if (!videos.length) alvo.append(el("p", "Nenhum vídeo cadastrado no banco ainda.", "suave"));
+    for (const v of videos) {
+      alvo.append(resumoVideo(v));
+    }
+    alvo.append(el("h2", "Fluxo de cada vídeo"));
+    const c = cartao(), ol = el("ol");
+    ETAPAS.forEach(e => ol.append(el("li", e)));
+    c.append(ol);
+    alvo.append(c, el("p", "Os números do YouTube ainda não estão conectados ao sistema.", "suave"));
+  }
+
+  function listaPautas(alvo) {
+    const limpar = t => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    const busca = limpar($("busca").value.trim());
+    const lista = pautas.filter(p =>
+      (!busca || limpar(p.title).includes(busca)) &&
+      (!$("fcanal").value || String(p.channel_id) === $("fcanal").value) &&
+      (!$("fstatus").value || p.status === $("fstatus").value));
+    alvo.append(el("p", lista.length + " de " + pautas.length + " pautas", "suave"));
+    lista.forEach(p => alvo.append(cartaoPauta(p)));
+  }
+
+  function listaCanais(alvo) {
+    for (const canal of canais) {
+      const f = ficha(canal.name);
+      const c = cartao(canal.name, f.cor);
+      if (canal.description) c.append(el("div", canal.description, "suave"));
+      if (f.tom) {
+        const nota = f.sugerida ? " (sugerida)" : "";
+        const dl = el("dl");
+        for (const [k, v] of [["Tom", f.tom], ["Visual", f.visual], ["Vídeo longo", f.duracao],
+          ["Meta mensal", f.longos + " longos e " + f.shorts + " Shorts" + nota]]) {
+          dl.append(el("dt", k), el("dd", v));
+        }
+        c.append(dl);
+      }
+      const total = pautas.filter(p => p.channel_id === canal.id).length;
+      const nv = videos.filter(v => v.channel_id === canal.id).length;
+      c.append(el("p", total + " pautas · " + nv + " vídeos cadastrados", "suave"));
+      const b = el("button", "Ver pautas", "acao secundaria");
+      b.type = "button";
+      b.addEventListener("click", () => { $("fcanal").value = String(canal.id); aba = "pautas"; desenhar(); });
+      c.append(b);
+      alvo.append(c);
+    }
+  }
+
+  function desenhar() {
+    document.querySelectorAll("nav button").forEach(b => b.setAttribute("aria-pressed", b.dataset.aba === aba));
+    $("filtros").hidden = aba !== "pautas";
+    const alvo = $("conteudo");
+    alvo.replaceChildren();
+    ({ geral: visaoGeral, pautas: listaPautas, canais: listaCanais, videos: telaVideos, calendario: telaCalendario, custos: telaCustos })[aba](alvo);
+  }
+
+  async function carregar() {
+    $("login").hidden = true;
+    $("painel").hidden = false;
+    msg("");
+    $("atualizado").textContent = "Carregando...";
+    const r = await Promise.all([
+      db.from("channels").select("id,name,description").order("name"),
+      db.from("topics").select("id,channel_id,title,description,status").order("title"),
+      db.from("videos").select("id,channel_id,topic_id,title,status,scheduled_date").order("created_at"),
+      db.from("script_sections").select("id,video_id,section_name,content,approval_status").order("created_at"),
+      db.from("assets").select("id,video_id,file_name,file_type,storage_path").order("created_at"),
+      db.from("video_sources").select("id,video_id,title,url").order("created_at"),
+      db.from("video_costs").select("id,video_id,tool,amount,currency,notes").order("created_at")
+    ]);
+    const erro = r.map(x => x.error).find(Boolean);
+    if (erro) {
+      $("atualizado").textContent = "";
+      msg("Erro ao ler os dados: " + erro.message);
+      return;
+    }
+    [canais, pautas, videos, secoes, arquivos, fontes, custos] = r.map(x => x.data);
+    if (!canais.length) msg("Nenhum canal apareceu. Confira se esta é a conta do administrador.");
+    const escolhido = $("fcanal").value;
+    $("fcanal").replaceChildren(new Option("Todos os canais", ""), ...canais.map(c => new Option(c.name, c.id)));
+    $("fcanal").value = escolhido;
+    $("atualizado").textContent = "Atualizado às " + new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+    desenhar();
+  }
+
+  document.querySelectorAll("nav button").forEach(b => b.addEventListener("click", () => { aba = b.dataset.aba; desenhar(); }));
+  ["busca", "fcanal", "fstatus"].forEach(id => $(id).addEventListener("input", desenhar));
+  $("atualizar").addEventListener("click", carregar);
+
+  $("form").addEventListener("submit", async evento => {
+    evento.preventDefault();
+    msg("");
+    $("entrar").disabled = true;
+    const { error } = await db.auth.signInWithPassword({
+      email: $("email").value.trim(),
+      password: $("senha").value
+    });
+    $("entrar").disabled = false;
+    if (error) {
+      msg(error.message === "Invalid login credentials"
+        ? "E-mail ou senha incorretos."
+        : "Não foi possível entrar: " + error.message);
+      return;
+    }
+    $("senha").value = "";
+    carregar();
+  });
+
+  $("sair").addEventListener("click", async () => {
+    await db.auth.signOut();
+    msg("");
+    mostrarLogin();
+  });
+
+  db.auth.getSession().then(({ data }) => { if (data.session) carregar(); });
+}
+</script>
+</body>
+</html>
